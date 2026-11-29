@@ -18,7 +18,7 @@ Catatan: tenggat diubah lewat SQL langsung, bukan dengan menunggu waktu nyata.
 Tuliskan hal ini di laporan.
 """
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 import database
 
@@ -54,24 +54,9 @@ def baris_pinjam(cur, id_pinjam):
 
 
 def jalankan_pengembalian_otomatis():
-    """Memanggil fungsi publik; jika tidak cocok, memakai query Kode 2.6 langsung."""
-    try:
-        database.expire_overdue_loans()
-        return "database.expire_overdue_loans()"
-    except (AttributeError, TypeError) as err:
-        print(f"  (expire_overdue_loans() tidak bisa dipanggil tanpa argumen: {err})")
-        koneksi = database.connect_database()
-        try:
-            cur = koneksi.cursor()
-            cur.execute(
-                "UPDATE peminjaman SET status = 'Kembali' "
-                "WHERE status = 'Aktif' AND tenggat_waktu <= %s",
-                (date.today(),),
-            )
-            koneksi.commit()
-        finally:
-            koneksi.close()
-        return "query Kode 2.6 (cadangan)"
+    """Memanggil database.expire_overdue_loans() (tanpa argumen; mengembalikan jumlah baris)."""
+    jumlah = database.expire_overdue_loans()
+    return f"database.expire_overdue_loans() -> {jumlah} baris diubah"
 
 
 def main():
@@ -103,9 +88,10 @@ def main():
         print("User 1 masih punya pinjaman aktif pada buku ini; dikembalikan dulu.")
         ok, pesan = database.update_loan(id_siswa, id_buku, "return", None)
         print(f"  hasil: {ok}, {pesan}")
+    koneksi.commit()  # akhiri snapshot lama agar pembacaan berikutnya melihat data terbaru
 
     stok, aktif, sisa_awal = kuota(cur, id_buku)
-    koneksi.commit()  # akhiri snapshot agar pembacaan berikutnya segar
+    koneksi.commit()
     print(f"\nKondisi awal: stok={stok}, aktif={aktif}, sisa kuota={sisa_awal}")
     if sisa_awal < 1:
         sys.exit("Sisa kuota 0; kembalikan salah satu pinjaman dulu lalu ulangi.")
@@ -131,7 +117,7 @@ def main():
     status, tenggat = baris_pinjam(cur, id_pinjam)
     _, _, sisa = kuota(cur, id_buku)
     cek("status 'Aktif'", status == "Aktif", status)
-    cek("tenggat = hari ini + 1", tenggat == date.fromordinal(date.today().toordinal() + 1), str(tenggat))
+    cek("tenggat = hari ini + 1", tenggat == date.today() + timedelta(days=1), str(tenggat))
     cek("sisa kuota berkurang 1", sisa == sisa_awal - 1, f"{sisa_awal} -> {sisa}")
     koneksi.commit()
 
