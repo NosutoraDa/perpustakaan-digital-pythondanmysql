@@ -14,6 +14,7 @@ import database as db
 JUDUL = "Literasi Untuk Kehidupan"
 NIM = {"user1": "2026002", "user2": "2026003", "user3": "2026004"}
 PUTARAN = 20
+PESAN_PENUH = "Semua salinan buku ini sedang dipinjam."
 
 hasil = []  # (nomor, deskripsi, lulus, keterangan)
 
@@ -68,7 +69,7 @@ def main():
         # ---- Skenario 7: dua sesi bersamaan pada sisa kuota 1 ----
         ok, msg = db.update_loan(uid["user1"], id_buku, "borrow", 7)
         assert ok, f"User 1 gagal meminjam: {msg}"
-        pelanggaran, ringkas = [], []
+        pelanggaran, ringkas, ringkas_ditolak = [], [], []
         for putaran in range(1, PUTARAN + 1):
             barrier = threading.Barrier(2)
             out = {}
@@ -84,15 +85,21 @@ def main():
             [t.start() for t in ts]
             [t.join() for t in ts]
             berhasil = sum(1 for v in out.values() if v[0] is True)
+            # Yang kalah harus ditolak oleh aturan kuota, bukan karena galat/timeout.
+            ditolak = sum(1 for v in out.values()
+                          if v[0] is False and v[1] == PESAN_PENUH)
             jumlah = aktif(id_buku)
             ringkas.append(berhasil)
-            if berhasil != 1 or jumlah != 2:
+            ringkas_ditolak.append(ditolak)
+            if berhasil != 1 or ditolak != 1 or jumlah != 2:
                 pelanggaran.append((putaran, out, jumlah))
             for nama, v in out.items():  # kembali ke kondisi sisa kuota 1
                 if v[0] is True:
                     db.update_loan(uid[nama], id_buku, "return")
         catat(7, f"uji dua sesi, {PUTARAN} putaran", not pelanggaran,
-              f"berhasil per putaran: {sorted(set(ringkas))}; putaran melanggar: {len(pelanggaran)}"
+              f"berhasil per putaran: {sorted(set(ringkas))}; "
+              f"ditolak karena kuota penuh per putaran: {sorted(set(ringkas_ditolak))}; "
+              f"putaran melanggar: {len(pelanggaran)}"
               + (f" -> {pelanggaran[0]}" if pelanggaran else ""))
         db.update_loan(uid["user1"], id_buku, "return")
 
